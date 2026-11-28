@@ -1,0 +1,21 @@
+version: 2
+
+# Reviewed false-positive suppressions for NVIDIA SkillSpector static scans.
+# Every entry is tightly scoped by rule id, relative file path, and reason.
+rules:
+  - id: "RP1"
+    path: "*README.md"
+    message: "*npx skills*"
+    reason: "User-facing installation command using the skills CLI (`npx skills add`), not an MCP server runtime invocation."
+  - id: "RP1"
+    path: "*tests/test_skill_docs.py"
+    message: "*npx skills*"
+    reason: "Unit test asserting the documented `npx skills add` install command in README.md."
+  - id: "LP3"
+    path: "*SKILL.md"
+    message: "*Skill declares no tool scope*"
+    reason: "Reviewed capability scope: colab-cli operates via standard host shell/file tools; intentionally avoids adding `allowed-tools` solely to silence LP3."
+  - id: "AST4"
+    path: "*tests/test_cli_contract_offline.py"
+    message: "*subprocess*"
+    reason: "Offline unit test verifying `colab --help` and nonexistent-script local error handling with `shell=False` and an allowlisted environment."

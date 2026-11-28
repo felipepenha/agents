@@ -1,0 +1,118 @@
+name: NVIDIA SkillSpector Compliance
+
+# `push` on `main` covers both direct pushes and merges into `main`.
+# `pull_request` covers opening, updating, and reopening PRs targeting `main`.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+concurrency:
+  group: skillspector-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  skillspector-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.13
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.13"
+
+      - name: Install NVIDIA SkillSpector
+        run: |
+          uv tool install --python 3.13 \
+            git+https://github.com/NVIDIA/skillspector.git@02894ec5b8a0a70637df5a6b45763de92940cedd
+          skillspector --version
+
+      - name: Run SkillSpector static compliance scan
+        id: scan
+        run: |
+          mkdir -p skillspector-reports skillspector-sarif
+
+          BASELINE_ARGS=()
+          if [ -f .github/skillspector-baseline.yaml ]; then
+            BASELINE_ARGS=(--baseline .github/skillspector-baseline.yaml)
+          fi
+
+          OVERALL_STATUS=0
+          SCANNED=0
+
+          for skill_dir in .agents/skills/*/; do
+            [ -d "$skill_dir" ] || continue
+            if [ ! -f "${skill_dir}SKILL.md" ] && [ ! -f "${skill_dir}skill.md" ]; then
+              continue
+            fi
+
+            SCANNED=$((SCANNED + 1))
+            name="$(basename "$skill_dir")"
+
+            skillspector scan "$skill_dir" \
+              --no-llm \
+              "${BASELINE_ARGS[@]}" \
+              --format markdown \
+              --output "skillspector-reports/${name}.md"
+
+            cat "skillspector-reports/${name}.md" >> "$GITHUB_STEP_SUMMARY"
+
+            skillspector scan "$skill_dir" \
+              --no-llm \
+              "${BASELINE_ARGS[@]}" \
+              --format sarif \
+              --output "skillspector-sarif/${name}.sarif"
+
+            cp "skillspector-sarif/${name}.sarif" "skillspector-reports/${name}.sarif"
+
+            set +e
+            skillspector scan "$skill_dir" \
+              --no-llm \
+              "${BASELINE_ARGS[@]}" \
+              --fail-on-findings \
+              --format json \
+              --output "skillspector-reports/${name}.json"
+            STATUS=$?
+            set -e
+
+            if [ "$STATUS" -ne 0 ]; then
+              OVERALL_STATUS="$STATUS"
+            fi
+          done
+
+          if [ "$SCANNED" -eq 0 ]; then
+            echo "No skills found under .agents/skills/." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          echo "exit_code=${OVERALL_STATUS}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload SARIF reports to GitHub Code Scanning
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: skillspector-sarif/
+
+      - name: Upload SkillSpector scan artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: skillspector-reports
+          path: skillspector-reports/
+          if-no-files-found: warn
+
+      - name: Enforce zero active findings gate
+        if: steps.scan.outputs.exit_code != '0'
+        run: |
+          echo "::error::NVIDIA SkillSpector detected active compliance findings. Review skillspector-reports/ artifacts or the job summary."
+          exit "${{ steps.scan.outputs.exit_code }}"

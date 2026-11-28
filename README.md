@@ -1,2 +1,2 @@
-# antigravity-customizations
-Customizations for Google Antigravity
+# Agents
+Agent Harness configurations.

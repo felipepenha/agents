@@ -23,12 +23,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up uv and Python 3.13
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10
         with:
           enable-cache: true
+          cache-dependency-glob: ".github/workflows/skillspector.yml"
           python-version: "3.13"
 
       - name: Install NVIDIA SkillSpector
@@ -62,9 +63,11 @@ jobs:
             skillspector scan "$skill_dir" \
               --no-llm \
               "${BASELINE_ARGS[@]}" \
+              --show-suppressed \
               --format markdown \
               --output "skillspector-reports/${name}.md"
 
+            cat "skillspector-reports/${name}.md"
             cat "skillspector-reports/${name}.md" >> "$GITHUB_STEP_SUMMARY"
 
             skillspector scan "$skill_dir" \
@@ -99,13 +102,13 @@ jobs:
       - name: Upload SARIF reports to GitHub Code Scanning
         if: always()
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: skillspector-sarif/
 
       - name: Upload SkillSpector scan artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: skillspector-reports
           path: skillspector-reports/

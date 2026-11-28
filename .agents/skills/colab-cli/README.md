@@ -20,7 +20,13 @@ npx skills add https://github.com/felipepenha/agents --skill colab-cli
 
 # Or install globally across all your projects
 npx skills add https://github.com/felipepenha/agents --skill colab-cli -g
+
+# Install specifically for Claude Code (.claude/skills/colab-cli locally, or ~/.claude/skills/colab-cli with -g)
+npx skills add https://github.com/felipepenha/agents --skill colab-cli -a claude-code
+npx skills add https://github.com/felipepenha/agents --skill colab-cli -a claude-code -g
 ```
+
+> **Claude Code:** Passing `-a claude-code` ensures `npx skills` places or links the skill directly into `.claude/skills/colab-cli` (or `~/.claude/skills/colab-cli` with `-g`) instead of only `.agents/skills/`.
 
 ### `google-colab-cli` Availability
 

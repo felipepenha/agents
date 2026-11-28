@@ -17,17 +17,29 @@ npx skills add https://github.com/felipepenha/agents
 
 # Install a skill globally across all your projects
 npx skills add https://github.com/felipepenha/agents --skill <skill-name> -g
+
+# Install specifically for Claude Code (.claude/skills/ locally, or ~/.claude/skills/ with -g)
+npx skills add https://github.com/felipepenha/agents --skill <skill-name> -a claude-code
+npx skills add https://github.com/felipepenha/agents --skill <skill-name> -a claude-code -g
 ```
 
 ### Rules
 
-Copy a rule markdown file into `.agents/rules/` in your target directory or repository:
+Copy a rule markdown file into `.agents/rules/` (Antigravity / cross-agent) or `.claude/rules/` (Claude Code) in your target directory or repository:
 
 ```bash
+# Antigravity / cross-agent (.agents/rules/)
 mkdir -p .agents/rules
 curl -fsSL https://raw.githubusercontent.com/felipepenha/agents/main/.agents/rules/<rule-name>.md \
   -o .agents/rules/<rule-name>.md
+
+# Claude Code (.claude/rules/)
+mkdir -p .claude/rules
+curl -fsSL https://raw.githubusercontent.com/felipepenha/agents/main/.agents/rules/<rule-name>.md \
+  -o .claude/rules/<rule-name>.md
 ```
+
+> **Note for Claude Code:** Claude Code loads `.claude/rules/*.md` automatically (and uses `paths:` frontmatter for scoped rules rather than Antigravity's `trigger: manual`).
 
 ## Skills
 

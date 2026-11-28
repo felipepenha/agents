@@ -14,6 +14,13 @@ Whenever you add, update, rename, or remove any skill under `.agents/skills/` or
    - Include an accurate summary, its `trigger` mode (if specified in frontmatter), and a link to its `README.md` (if structured as a directory) or `.md` file.
 3. **Installation instructions:**
    - Keep the `## Installing in New Repositories or Directories` section of `README.md` accurate if directory layout or installation commands change.
+   - Always include **Claude Code** installation instructions in the root `README.md` and in every skill's `README.md`:
+     - For skills: `npx skills add https://github.com/felipepenha/agents --skill <name> -a claude-code` (installs to `.claude/skills/`) and `-a claude-code -g` (installs globally to `~/.claude/skills/`).
+     - For rules (in root `README.md`): include `.claude/rules/` copy instructions alongside `.agents/rules/`.
+
+## Claude Code Portability
+
+- Keep `SKILL.md`, helper scripts, and skill tests free of hardcoded `.agents/` paths so skills work seamlessly whether installed under `.agents/skills/` or `.claude/skills/`.
 
 ## Verification Before Finishing
 

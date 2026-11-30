@@ -22,8 +22,32 @@ Whenever you add, update, rename, or remove any skill under `.agents/skills/` or
 
 - Keep `SKILL.md`, helper scripts, and skill tests free of hardcoded `.agents/` paths so skills work seamlessly whether installed under `.agents/skills/` or `.claude/skills/`.
 
+## Skill Frontmatter Metadata
+
+Every skill under `.agents/skills/<name>/SKILL.md` must declare `name`, `description`, `license`, `compatibility` (concise OS/runtime/network requirements, max 500 characters), and `metadata` (`author`, a quoted semver `version` bumped whenever the skill changes, and `repository` pointing to `https://github.com/felipepenha/agents`):
+
+```yaml
+---
+name: my-skill
+description: Explains what the skill does and when to trigger it.
+license: MIT (see LICENSE)
+compatibility: Requires macOS or Linux and Python 3.11+.
+metadata:
+  author: felipepenha
+  version: "1.0.0"
+  repository: https://github.com/felipepenha/agents
+---
+```
+
+## Licensing for Standalone Artifacts
+
+- Every directory-based artifact under `.agents/` (skills in `.agents/skills/<name>/`, and any future tools, plugins, or directory-packaged rules) must include a sibling `LICENSE` file matching the root [`LICENSE`](LICENSE) so it remains self-contained when installed standalone or via `npx skills add`.
+- Single-file rules (such as `.agents/rules/<name>.md`) are covered by the root `LICENSE` unless packaged as a directory.
+
 ## Verification Before Finishing
 
+- Verify that every directory-based artifact under `.agents/` contains a sibling `LICENSE` file.
+- Verify that every skill's `SKILL.md` frontmatter includes `license`, `compatibility`, `metadata.author`, `metadata.version`, and `metadata.repository`.
 - Verify that all relative links in `README.md` resolve to existing files in the repository.
 - If a modified skill includes a `tests/` directory, run its offline test suite with bytecode disabled (`-B`) so `__pycache__` / `.pyc` files are never left inside skill directories (for example: `python3 -B -m unittest discover -s .agents/skills/<name>/tests -v`).
 - Run the NVIDIA SkillSpector static compliance scan against `.agents/skills` (matching [`.github/workflows/skillspector.yml`](.github/workflows/skillspector.yml)) and ensure it passes before concluding changes to any skill.

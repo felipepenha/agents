@@ -12,7 +12,7 @@ license: MIT (see LICENSE)
 compatibility: Requires macOS or Linux, network access to Google Colab, and google-colab-cli (or uv/uvx); optional helper requires Python 3.11+.
 metadata:
   author: felipepenha
-  version: "1.0.0"
+  version: "1.1.0"
   repository: https://github.com/felipepenha/agents
 ---
 
@@ -96,7 +96,7 @@ Execution flow when `colab.toml` is found:
    - `type = "cpu"` → no `--gpu`/`--tpu` flag
    - `type = "gpu"` → `--gpu <accelerator>`
    - `type = "tpu"` → `--tpu <accelerator>`
-   - `high_mem = true` → `--high-mem` (only for CPU, `T4`, `A100`; omit for single-shape accelerators `L4`, `V5E1`, `V6E1`)
+   - `high_mem = true` → `--high-mem` (for dual-shape runtimes CPU, `T4`, `A100`, and optional for `G4`, `H100`; omit for single-shape accelerators `L4`, `V5E1`, `V6E1`)
 2. **Direct ephemeral `.py` (`lifecycle = "ephemeral"` only when `sync_dir` is false/omitted, `install_pyproject` is false/omitted or `<project_dir>/pyproject.toml` does not exist, and `entrypoint` is a `.py` file):**
    - Run `colab run <resource flags> [-s <name>] <project_dir>/<entrypoint>` (auto-stops the VM on exit).
 3. **Managed flow (`lifecycle = "persistent"`, or `lifecycle = "ephemeral"` with `sync_dir = true`, `install_pyproject = true`, or a `.ipynb` entrypoint):**
@@ -119,18 +119,49 @@ Execution flow when `colab.toml` is found:
 4. Only ask the user if `colab.toml` is missing a required value (e.g. `type = "gpu"` with no `accelerator`).
 
 ### Case B: No `colab.toml` is present (ask the user first)
-Unless the user has already explicitly specified the exact hardware and session preferences:
+Unless the user has already explicitly specified the exact hardware, memory tier, and session preferences:
 
-1. Check existing active sessions (`colab sessions`) and compute-unit balance (`colab usage`) so you can inform the user if a usable session already exists.
-2. **Ask the user which resource options to choose from** (use `ask_question` when available):
-   - **Accelerator / Resource type:**
-     - **CPU** *(default — omit `--gpu` and `--tpu`)*
-     - **GPU (`--gpu`):** `T4`, `L4`, `G4`, `H100`, `A100` *(availability varies by Colab subscription tier)*
-     - **TPU (`--tpu`):** `V5E1`, `V6E1` *(availability varies by Colab subscription tier)*
-   - **Memory shape (`--high-mem`):**
-     - Standard RAM vs. High-RAM (`--high-mem`, requires Colab Pro or Pro+ entitlement; applies to CPU, `T4`, `A100`, etc.; **ignored** for single-shape accelerators `L4`, `v5e1`, `v6e1`).
-   - **Lifecycle & naming** (if not specified):
-     - Persistent session (`colab new -s <name>`) vs. ephemeral one-shot job (`colab run ...`, auto-terminates on completion).
+1. **Run a quick pre-flight & freshness check** before prompting the user:
+   ```bash
+   colab new --help   # Instant local check: confirms currently supported --gpu, --tpu, and --high-mem options
+   colab sessions     # Checks whether a usable session already exists
+   colab usage        # Shows current compute-unit balance and active burn rate
+   ```
+   - **Reconcile against the installed CLI every time:** Compare the `Supported:` lists and `--high-mem` notes in `colab new --help` against the reference tables below. If the installed CLI adds a new accelerator or removes one, reflect the live `colab new --help` list in your prompt (for any newly added accelerator not yet in the tables, label its specs/burn rate as *"check Colab UI / `colab usage`"* instead of guessing).
+   - **CLI limitation:** `google-colab-cli` has **no** server-side catalog or pricing endpoint — it cannot query per-accelerator VRAM/RAM specs, burn rates, or plan entitlements remotely. The tables below are static reference estimates; run `colab update` if you want to check whether a newer CLI release has updated accelerator support.
+2. **Present every runtime alternative (Standard / Low Memory vs. High-RAM) clearly organized** and ask the user to choose:
+
+#### Included on Google AI Pro *(200 compute units/month)*
+
+| Option | Memory Tier | CLI Flags | VRAM / HBM | System RAM & CPU | Approx. Burn Rate | ~Hours / 200 Units |
+| --- | --- | --- | --- | --- | --- | --- |
+| **CPU — Standard** *(default)* | Standard (Low) | *(none)* | None | 12 GiB RAM, 2 cores | ~0.08 units/hr | ~2,500 hrs |
+| **CPU — High-RAM** | High-RAM | `--high-mem` | None | ~51 GiB RAM, 8 cores | ~0.14 units/hr | ~1,400 hrs |
+| **NVIDIA T4 — Standard** | Standard (Low) | `--gpu T4` | 16 GB (15 GB usable) | 12.7 GiB RAM | ~1.1 units/hr | ~180 hrs |
+| **NVIDIA T4 — High-RAM** | High-RAM | `--gpu T4 --high-mem` | 16 GB (15 GB usable) | 51 GiB RAM | ~1.3 units/hr | ~155 hrs |
+| **NVIDIA L4** | High-RAM *(single shape)* | `--gpu L4` | 24 GB | 53 GiB RAM, 12 cores | ~1.5 – 2.0 units/hr | ~100 – 130 hrs |
+| **NVIDIA A100 (40 GB)** | Standard | `--gpu A100` | 40 GB | 83.5 GiB RAM | ~5.3 – 5.4 units/hr | ~37 hrs |
+| **NVIDIA A100 (80 GB)** | High-RAM | `--gpu A100 --high-mem` | 80 GB | 83.5 GiB RAM (High-RAM) | ~6.8 – 7.5 units/hr | ~26 – 29 hrs |
+| **TPU v5e-1** | High-RAM *(single shape)* | `--tpu V5E1` | 16 GB HBM | High-RAM | ~2.9 – 3.0 units/hr | ~66 – 69 hrs |
+| **TPU v6e-1** | High-RAM *(single shape)* | `--tpu V6E1` | 32 GB HBM | High-RAM | ~4.1 units/hr | ~49 hrs |
+
+#### Pro+ / Ultra Only *(restricted since Aug 2026)*
+
+| Option | Memory Tier | CLI Flags | VRAM / HBM | System RAM & CPU | Approx. Burn Rate | ~Hours / 200 Units |
+| --- | --- | --- | --- | --- | --- | --- |
+| **NVIDIA G4 (RTX PRO 6000)** | High-RAM *(no low-RAM shape)* | `--gpu G4` *(optional `--high-mem`)* | 96 GB | 176 GiB RAM, 48 cores | ~8.7 – 10.1 units/hr | ~20 – 23 hrs |
+| **NVIDIA H100** | High-RAM *(no low-RAM shape)* | `--gpu H100` *(optional `--high-mem`)* | 80 GB | 167 GiB RAM | ~18.0 units/hr | ~11 hrs |
+
+**Memory-tier notes:**
+- **Dual-memory runtimes (Standard / Low Memory vs. High-RAM):** `CPU`, `T4`, and `A100` (40 GB Standard vs. 80 GB High-RAM) each offer two distinct choices. High-RAM (`--high-mem`) requires Colab Pro or Pro+ entitlement.
+- **Single-shape High-RAM runtimes:** `L4`, `TPU v5e-1`, and `TPU v6e-1` have no low-memory variant; `--high-mem` is ignored by `google-colab-cli`.
+- **Pro+ / Ultra GPUs:** `G4` (RTX PRO 6000) and `H100` provision High-RAM shapes (176 GiB / 167 GiB RAM) with no low-memory variant and require Colab Pro+ or Ultra.
+- Burn rates and runtime hours are approximate estimates based on 200 monthly compute units (Google AI Pro); actual rates vary dynamically and can be checked via `colab usage`.
+
+**How to prompt the user:**
+- Use your structured choice tool (`ask_question` when available) to ask for:
+  1. **Runtime & memory tier:** Present every applicable option in the organized order above (CPU → Pro GPUs → Pro TPUs → Pro+ / Ultra GPUs) with its memory tier, VRAM/RAM specs, approx. burn rate, and plan access (putting the best fit for the user's workload first as recommended). If the host's picker limits options per question (e.g., max 4 choices), render the full organized tables in your message first so all 11 alternatives stay visible, then ask the user to pick.
+  2. **Lifecycle & session name** (if not specified): **Persistent session** (`colab new -s <name>`, stays alive until `colab stop`) vs. **Ephemeral one-shot job** (`colab run ...` or managed `colab new` + `colab stop`, auto-terminates on completion).
 
 Do **not** guess or silently allocate a billable GPU/TPU without either a `colab.toml` or the user's explicit choice.
 

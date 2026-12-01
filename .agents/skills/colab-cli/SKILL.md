@@ -3,16 +3,16 @@ name: colab-cli
 description: >-
   Manage Google Colab VM sessions via `google-colab-cli` (from `PATH`, a
   project `uv` environment, or `uvx`). Use when asked to check Colab
-  sessions/usage, provision a new CPU/GPU/TPU runtime, run scripts or commands
-  on Colab, install packages, sync files, inspect logs, or stop/clean up
-  sessions. Reads `colab.toml` when present to configure session name and
-  resources automatically, and asks the user for resource options when no
-  `colab.toml` is present.
+  sessions/usage, provision a new CPU/GPU/TPU runtime, run scripts or batch
+  jobs on Colab with live percentage-complete monitoring, install packages,
+  sync files, inspect logs, or stop/clean up sessions. Reads `colab.toml` when
+  present to configure session name and resources automatically, and asks the
+  user for resource options when no `colab.toml` is present.
 license: MIT (see LICENSE)
 compatibility: Requires macOS or Linux, network access to Google Colab, and google-colab-cli (or uv/uvx); optional helper requires Python 3.11+.
 metadata:
   author: felipepenha
-  version: "1.1.0"
+  version: "1.2.0"
   repository: https://github.com/felipepenha/agents
 ---
 
@@ -34,7 +34,7 @@ Before running any command, resolve how to invoke `colab` in this order (do **no
 3. **Zero-install `uvx` fallback:** Else if `command -v uvx >/dev/null 2>&1` is available, invoke `uvx --from google-colab-cli==0.8.0 colab ...` (or `uv tool run --from google-colab-cli==0.8.0 colab ...` if only `uv` is on `PATH`). (`--from google-colab-cli==0.8.0` pins the package version and is required because the PyPI package name differs from the `colab` binary; `uv` caches the tool after the first run without touching the project.)
 4. **Neither `colab` nor `uv`/`uvx` is installed:** Stop and ask the user how they would like to install it (recommended: install `uv` and run `uv tool install google-colab-cli==0.8.0`, or `pipx install google-colab-cli==0.8.0`).
 
-You can also use the zero-dependency helper [`scripts/colab_helper.py`](scripts/colab_helper.py) to resolve the CLI (`python3 -B <skill_dir>/scripts/colab_helper.py resolve`) or compute a validated execution plan (`python3 -B <skill_dir>/scripts/colab_helper.py plan <target_dir>`).
+You can also use the zero-dependency helper [`scripts/colab_helper.py`](scripts/colab_helper.py) to resolve the CLI (`python3 -B <skill_dir>/scripts/colab_helper.py resolve`), compute a validated execution plan (`python3 -B <skill_dir>/scripts/colab_helper.py plan <target_dir>`), or parse live batch-job progress (`python3 -B <skill_dir>/scripts/colab_helper.py progress <log_file>`).
 
 In all examples below, `colab` refers to the resolved invocation (`colab`, `uv run colab`, `uvx --from google-colab-cli==0.8.0 colab`, or `uv tool run --from google-colab-cli==0.8.0 colab`).
 
@@ -266,3 +266,48 @@ colab log -s <name> -o <export.ipynb>           # Also .md, .txt, .jsonl
 colab run --gpu T4 <train.py> --epochs 5        # Provisions, runs, and tears down VM
 colab run --gpu T4 -s debug --keep <train.py>   # Keep VM alive afterward
 ```
+
+---
+
+## 5. Batch Job Monitoring (% Complete)
+
+Whenever a **batch or long-running job** is sent to Colab (e.g., training epochs, batch inference, dataset processing, parameter sweeps, or multi-cell notebooks), keep an active monitor up showing **percentage complete** until the job finishes or fails.
+
+### 1. Launch with Unbuffered Streaming & No Idle Timeout
+- Always pass **`--timeout 0`** (the default 30 s idle-output timeout aborts silent setup/checkpoint phases) and **`--env PYTHONUNBUFFERED=1`** (or `python -u` when launching via `!python ...`) so progress flushes live instead of buffering until exit.
+- Start the command **asynchronously in the background** so the agent stays responsive while monitoring. Either read the background task's streamed output directly, or capture it to a temporary local log created with `mktemp`:
+  ```bash
+  TMP_LOG=$(mktemp /tmp/colab-batch-XXXXXX.log)
+  colab exec -s <name> -f <batch_job.py> --timeout 0 --env PYTHONUNBUFFERED=1 2>&1 | tee "$TMP_LOG"
+  ```
+  *(For ephemeral `.py` batch jobs, use `colab run <resource flags> --timeout 0 --env PYTHONUNBUFFERED=1 <batch_job.py> 2>&1 | tee "$TMP_LOG"`.)*
+
+### 2. Progress Reporting & Parsing
+- **When writing or wrapping a batch script** that does not already report progress, emit flushed structured lines (throttled sensibly—e.g., every N items or every few seconds—to avoid flooding logs):
+  ```python
+  print(f"[PROGRESS] {done / total * 100:.1f}% ({done}/{total})", flush=True)
+  ```
+- **When running existing scripts or ML frameworks**, parse their native progress output (`tqdm`, `Epoch X/Y`, `Step X/Y`, `Batch X/Y`, or `NN%`)—or use the helper to extract the latest percentage and bar:
+  ```bash
+  python3 -B <skill_dir>/scripts/colab_helper.py progress "$TMP_LOG"        # Human-readable bar + %
+  python3 -B <skill_dir>/scripts/colab_helper.py progress "$TMP_LOG" --json # Structured JSON snapshot
+  ```
+- If total work is genuinely unknown (e.g., open-ended stream or early-stopping without a fixed step count), report elapsed time, units completed, and `N/A` for percentage rather than fabricating an estimate.
+
+### 3. Live Monitor Loop (Non-Blocking)
+- **Keep the user informed continuously** until completion:
+  - Update the host's live status summary (`update_focus` when available, e.g., `"Colab batch job: 60.0% (120/200)"`).
+  - Post concise periodic monitor snapshots whenever percentage or stage meaningfully advances:
+    ```text
+    Colab Batch Monitor (`<name>` · `<hardware>`)
+    [████████████░░░░░░░░] 60.0% (120/200) | Elapsed: 04m 12s | ETA: ~02m 48s | Status: running
+    ```
+- **Use non-blocking wakeups:** Use the host's native timer/notification mechanism (e.g., `schedule` at a sensible cadence—15–30 s for short jobs, 60 s for multi-minute jobs—or background-task notifications). **Never** spin in a blocking shell `sleep` loop.
+- **Do not poll with a second `colab exec`:** While a batch job runs, the remote Jupyter kernel is busy and any extra `colab exec` queues behind it. Read the local background task's streamed output / `$TMP_LOG` instead (or, if the job was intentionally detached on the VM, inspect the remote log via `colab ssh -s <name> -- tail -n 20 <remote_log>`).
+
+### 4. Completion, Failure & Cleanup
+- As soon as the job reaches **`100%`** or exits with an error:
+  1. **Stop/cancel any active monitor timer immediately.**
+  2. Print the final monitor summary (`100.0%` completed, or failure status + traceback), total elapsed time, produced artifacts, and updated `colab usage` balance.
+  3. Remove any temporary local log file (`rm "$TMP_LOG"`).
+  4. For **ephemeral** jobs, ensure `colab stop -s <name>` runs (if using a managed session); for **persistent** sessions, remind or confirm with the user whether to stop the VM so idle compute units are not burned.

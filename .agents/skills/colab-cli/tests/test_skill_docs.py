@@ -142,6 +142,21 @@ class SkillDocsTests(unittest.TestCase):
         ):
             self.assertIn(cli_flag, skill, f"Missing CLI flag {cli_flag!r} in SKILL.md")
 
+    def test_batch_job_monitoring_documented(self) -> None:
+        skill = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+        for token in (
+            "## 5. Batch Job Monitoring (% Complete)",
+            "--timeout 0",
+            "PYTHONUNBUFFERED=1",
+            "[PROGRESS]",
+            "colab_helper.py progress",
+            "Do not poll with a second `colab exec`",
+        ):
+            self.assertIn(token, skill, f"Missing batch monitoring guidance {token!r} in SKILL.md")
+
+        readme = (SKILL_DIR / "README.md").read_text(encoding="utf-8")
+        self.assertIn("percentage complete", readme)
+
     def test_bundled_example_config_pyproject_and_main(self) -> None:
         example_dir = SKILL_DIR / "example"
         config_path = example_dir / "colab.toml"
